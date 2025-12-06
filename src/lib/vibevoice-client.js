@@ -149,7 +149,6 @@ class VibeVoiceClient {
           this.currentSource.connect(this.analyser);
           this.analyser.connect(this.audioContext.destination);
           this.volumeCallback = onVolumeChange;
-          this.analyzeVolume();
         } else {
           this.currentSource.connect(this.audioContext.destination);
         }
@@ -173,9 +172,14 @@ class VibeVoiceClient {
           resolve();
         };
 
-        // Start playback
-        this.currentSource.start(0);
+        // Start playback and set playing flag BEFORE starting volume analysis
         this.isPlaying = true;
+        this.currentSource.start(0);
+
+        // Start volume analysis AFTER isPlaying is set
+        if (onVolumeChange) {
+          this.analyzeVolume();
+        }
 
         if (onStart) onStart();
 
@@ -213,10 +217,6 @@ class VibeVoiceClient {
 
       // Add some amplification for better visibility
       const amplifiedVolume = Math.min(volume * 2, 1);
-
-      if (amplifiedVolume > 0.01) {
-        console.log('🔊 Volume detected:', amplifiedVolume.toFixed(3));
-      }
 
       this.volumeCallback(amplifiedVolume);
 
