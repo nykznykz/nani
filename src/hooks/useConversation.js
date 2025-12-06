@@ -1,8 +1,8 @@
-import { useState, useCallback, useRef } from 'react'
+import { useState, useCallback, useRef, useEffect } from 'react'
 import { streamOpenAI } from '../lib/openai-client' // Uses direct fetch for Azure
 import { getVibeVoiceClient } from '../lib/vibevoice-client'
 
-export function useConversation() {
+export function useConversation(personalityId = 'carter') {
   const [messages, setMessages] = useState([])
   const [isLoading, setIsLoading] = useState(false)
   const [isStreaming, setIsStreaming] = useState(false)
@@ -14,6 +14,12 @@ export function useConversation() {
   // Keep track of full conversation history for context
   const conversationHistory = useRef([])
   const ttsClient = useRef(getVibeVoiceClient())
+  const currentPersonalityId = useRef(personalityId)
+
+  // Update personality ID when it changes
+  useEffect(() => {
+    currentPersonalityId.current = personalityId
+  }, [personalityId])
 
   const sendMessage = useCallback(async (userText) => {
     if (!userText.trim() || isLoading) return
@@ -82,7 +88,7 @@ export function useConversation() {
 
             // Synthesize and get audio buffer (not playing yet)
             const audioBuffer = await ttsClient.current.synthesizeToBuffer(sentence, {
-              speakerName: 'Carter'
+              personality_id: currentPersonalityId.current
             })
 
             audioQueue.push({ buffer: audioBuffer, text: sentenceText })
@@ -162,7 +168,7 @@ export function useConversation() {
       }
 
       // Stream and process text (build full response in background)
-      for await (const chunk of streamOpenAI(userText, conversationHistory.current)) {
+      for await (const chunk of streamOpenAI(userText, conversationHistory.current, currentPersonalityId.current)) {
         fullResponse += chunk
         sentenceBuffer += chunk
 

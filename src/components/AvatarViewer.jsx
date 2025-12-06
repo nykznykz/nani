@@ -1,10 +1,17 @@
 import { Canvas } from '@react-three/fiber'
 import { OrbitControls, PerspectiveCamera } from '@react-three/drei'
-import { Suspense, useState } from 'react'
+import { Suspense, useState, useEffect } from 'react'
 import Avatar from './Avatar'
 
-function AvatarViewer({ animationState = 'idle', jawOpen = 0 }) {
+function AvatarViewer({ animationState = 'idle', jawOpen = 0, personalityId = 'carter' }) {
   const [avatarLoaded, setAvatarLoaded] = useState(false)
+  const [key, setKey] = useState(0)
+
+  // Force re-render when personality changes
+  useEffect(() => {
+    setKey(prevKey => prevKey + 1)
+    setAvatarLoaded(false)
+  }, [personalityId])
 
   return (
     <div className="avatar-viewer">
@@ -31,8 +38,10 @@ function AvatarViewer({ animationState = 'idle', jawOpen = 0 }) {
         {/* Avatar or Placeholder */}
         <Suspense fallback={<Placeholder />}>
           <Avatar
+            key={key}
             animationState={animationState}
             jawOpen={jawOpen}
+            personalityId={personalityId}
             onLoad={() => setAvatarLoaded(true)}
           />
         </Suspense>

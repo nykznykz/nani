@@ -1,0 +1,66 @@
+{
+  "voice_samples": {
+    "carter": {
+      "file": "en-Carter_man.pt",
+      "gender": "male",
+      "description": "Deep, authoritative male voice",
+      "personality_match": ["professional", "formal", "mentor"],
+      "size": "4.1MB"
+    },
+    "davis": {
+      "file": "en-Davis_man.pt",
+      "gender": "male",
+      "description": "Casual, friendly male voice",
+      "personality_match": ["casual", "friendly", "buddy"],
+      "size": "2.4MB"
+    },
+    "emma": {
+      "file": "en-Emma_woman.pt",
+      "gender": "female",
+      "description": "Clear, professional female voice",
+      "personality_match": ["professional", "formal", "assistant"],
+      "size": "3.2MB"
+    },
+    "frank": {
+      "file": "en-Frank_man.pt",
+      "gender": "male",
+      "description": "Energetic, enthusiastic male voice",
+      "personality_match": ["energetic", "enthusiastic", "motivator"],
+      "size": "3.2MB"
+    },
+    "grace": {
+      "file": "en-Grace_woman.pt",
+      "gender": "female",
+      "description": "Warm, soothing female voice",
+      "personality_match": ["calm", "soothing", "supportive"],
+      "size": "2.6MB"
+    },
+    "mike": {
+      "file": "en-Mike_man.pt",
+      "gender": "male",
+      "description": "Neutral, balanced male voice",
+      "personality_match": ["neutral", "balanced", "informative"],
+      "size": "1.9MB"
+    },
+    "samuel": {
+      "file": "in-Samuel_man.pt",
+      "gender": "male",
+      "description": "Distinctive male voice with accent",
+      "personality_match": ["distinctive", "unique", "worldly"],
+      "size": "3.6MB"
+    }
+  },
+  "usage": {
+    "description": "These are pre-trained voice embeddings from Microsoft VibeVoice",
+    "format": "PyTorch tensor files (.pt)",
+    "source": "https://github.com/microsoft/VibeVoice/tree/main/demo/voices/streaming_model",
+    "how_to_use": "Pass the file path to VibeVoice's voice_samples parameter when generating speech"
+  },
+  "personality_suggestions": {
+    "professional": ["carter", "emma"],
+    "casual": ["davis", "grace"],
+    "energetic": ["frank"],
+    "calm": ["grace", "mike"],
+    "unique": ["samuel"]
+  }
+}

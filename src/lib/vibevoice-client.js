@@ -55,7 +55,7 @@ class VibeVoiceClient {
    * @returns {Promise<AudioBuffer>}
    */
   async synthesizeToBuffer(text, options = {}) {
-    const { speakerName = 'Carter' } = options;
+    const { speakerName = 'Carter', personality_id = null } = options;
 
     try {
       // Initialize audio context
@@ -70,6 +70,7 @@ class VibeVoiceClient {
         body: JSON.stringify({
           text,
           speaker_name: speakerName,
+          personality_id: personality_id,
         }),
       });
 
@@ -104,6 +105,7 @@ class VibeVoiceClient {
   async synthesize(text, options = {}) {
     const {
       speakerName = 'Carter',
+      personality_id = null,
       onVolumeChange = null,
       onStart = null,
       onEnd = null,
@@ -115,7 +117,7 @@ class VibeVoiceClient {
       this.stop();
 
       // Synthesize to buffer
-      const audioBuffer = await this.synthesizeToBuffer(text, { speakerName });
+      const audioBuffer = await this.synthesizeToBuffer(text, { speakerName, personality_id });
 
       // Play the audio
       await this.playAudioBuffer(audioBuffer, {

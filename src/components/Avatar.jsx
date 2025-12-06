@@ -1,8 +1,9 @@
 import { useEffect, useRef } from 'react'
 import { useGLTF, useAnimations } from '@react-three/drei'
 import { useFrame } from '@react-three/fiber'
+import { getPersonality } from '../config/personalities'
 
-function Avatar({ animationState = 'idle', jawOpen = 0, onLoad }) {
+function Avatar({ animationState = 'idle', jawOpen = 0, personalityId = 'carter', onLoad }) {
   const group = useRef()
   const sceneRef = useRef() // Direct reference to the avatar scene
   const jawRef = useRef(null)
@@ -13,12 +14,16 @@ function Avatar({ animationState = 'idle', jawOpen = 0, onLoad }) {
   const baseRotation = useRef({ x: 0, y: 0, z: 0 })
   const baseCaptured = useRef(false) // Flag to prevent repeated capture logs
 
+  // Get personality configuration
+  const personality = getPersonality(personalityId)
+  const avatarPath = personality.avatar_path
+
   // Try to load avatar, fall back to placeholder if not found
   let gltf = null
   let animations = null
 
   try {
-    const loaded = useGLTF('/models/avatar.glb')
+    const loaded = useGLTF(avatarPath)
     gltf = loaded
     animations = loaded.animations
 
@@ -30,7 +35,7 @@ function Avatar({ animationState = 'idle', jawOpen = 0, onLoad }) {
       if (onLoad) onLoad()
     }, [onLoad])
   } catch (error) {
-    console.log('Avatar not found, showing placeholder')
+    console.log(`Avatar not found at ${avatarPath}, showing placeholder`)
     // Don't set state during render - just use the error in render logic below
   }
 
@@ -299,11 +304,12 @@ function PlaceholderAvatar() {
   )
 }
 
-// Preload avatar if it exists (optional, improves load time)
+// Preload avatars if they exist (optional, improves load time)
 try {
   useGLTF.preload('/models/avatar.glb')
+  useGLTF.preload('/models/avatar-emma.glb')
 } catch (e) {
-  // Ignore if file doesn't exist
+  // Ignore if files don't exist
 }
 
 export default Avatar

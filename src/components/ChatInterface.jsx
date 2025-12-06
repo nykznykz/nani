@@ -1,8 +1,9 @@
 import MessageList from './MessageList'
 import InputBox from './InputBox'
+import PersonalitySelector from './PersonalitySelector'
 import { isConfigured } from '../lib/openai-client'
 
-function ChatInterface({ conversation }) {
+function ChatInterface({ conversation, selectedPersonality, onPersonalityChange }) {
   const { messages, isLoading, isSpeaking, error, sendMessage, clearConversation, stopSpeaking } = conversation
 
   const configured = isConfigured()
@@ -11,6 +12,11 @@ function ChatInterface({ conversation }) {
     <div className="chat-interface">
       <div className="chat-header">
         <h1>AI Companion</h1>
+        <PersonalitySelector
+          selectedPersonality={selectedPersonality}
+          onPersonalityChange={onPersonalityChange}
+          disabled={isLoading || isSpeaking}
+        />
         <div className="header-buttons">
           {isSpeaking && (
             <button className="stop-button" onClick={stopSpeaking}>

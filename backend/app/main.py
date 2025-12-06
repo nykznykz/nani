@@ -2,12 +2,13 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-from typing import List, Dict
+from typing import List, Dict, Optional
 import io
 import os
 from openai import AzureOpenAI
 
 from app.services.vibevoice_service import VibeVoiceService
+from app.config import get_personality, get_all_personalities, DEFAULT_PERSONALITY
 
 app = FastAPI(title="VibeVoice TTS API")
 
@@ -27,11 +28,13 @@ tts_service = None
 class TTSRequest(BaseModel):
     text: str
     speaker_name: str = "Carter"  # Default speaker
+    personality_id: Optional[str] = None
 
 
 class TTSStreamRequest(BaseModel):
     text: str
     speaker_name: str = "Carter"
+    personality_id: Optional[str] = None
 
 
 class ChatMessage(BaseModel):
@@ -42,6 +45,7 @@ class ChatMessage(BaseModel):
 class ChatRequest(BaseModel):
     message: str
     history: List[ChatMessage] = []
+    personality_id: Optional[str] = None
 
 
 @app.on_event("startup")
@@ -76,6 +80,27 @@ async def health_check():
     }
 
 
+@app.get("/api/personalities")
+async def get_personalities():
+    """
+    Get all available personalities
+
+    Returns:
+        List of personality configurations (without system prompts)
+    """
+    personalities = get_all_personalities()
+    # Don't expose system prompts to frontend
+    return [
+        {
+            "id": p["id"],
+            "name": p["name"],
+            "description": p.get("description", ""),
+            "avatar_path": p["avatar_path"]
+        }
+        for p in personalities
+    ]
+
+
 @app.post("/api/tts/synthesize")
 async def synthesize_speech(request: TTSRequest):
     """
@@ -92,7 +117,15 @@ async def synthesize_speech(request: TTSRequest):
         raise HTTPException(status_code=503, detail="TTS service not initialized")
 
     try:
-        audio_data = await tts_service.synthesize(request.text, request.speaker_name)
+        # Get personality configuration for voice settings
+        personality = get_personality(request.personality_id)
+        speaker_name = personality["speaker_name"]
+
+        audio_data = await tts_service.synthesize(
+            request.text,
+            speaker_name,
+            personality["voice_cache_path"]
+        )
 
         # Convert audio data to bytes
         audio_buffer = io.BytesIO()
@@ -126,8 +159,16 @@ async def stream_speech(request: TTSStreamRequest):
         raise HTTPException(status_code=503, detail="TTS service not initialized")
 
     try:
+        # Get personality configuration for voice settings
+        personality = get_personality(request.personality_id)
+        speaker_name = personality["speaker_name"]
+
         async def audio_stream():
-            async for chunk in tts_service.stream_synthesize(request.text, request.speaker_name):
+            async for chunk in tts_service.stream_synthesize(
+                request.text,
+                speaker_name,
+                personality["voice_cache_path"]
+            ):
                 yield chunk
 
         return StreamingResponse(
@@ -162,11 +203,14 @@ async def stream_chat(request: ChatRequest):
             azure_endpoint=endpoint
         )
 
-        # Build messages array
+        # Get personality configuration
+        personality = get_personality(request.personality_id)
+
+        # Build messages array with personality-specific system prompt
         messages = [
             {
                 "role": "system",
-                "content": "You are a helpful AI companion. Be conversational and friendly. Keep responses concise (2-3 sentences) to maintain natural conversation flow."
+                "content": personality["system_prompt"]
             }
         ]
 

@@ -19,13 +19,13 @@ class VibeVoiceService:
 
         Args:
             model_path: HuggingFace model path or local path
-            voice_cache_path: Path to cached voice prompt file (.pt)
+            voice_cache_path: Path to default cached voice prompt file (.pt)
         """
         self.model_path = model_path
-        self.voice_cache_path = voice_cache_path
+        self.default_voice_cache_path = voice_cache_path
         self.model = None
         self.processor = None
-        self.cached_voice_prompt = None
+        self.cached_voice_prompts = {}  # Cache multiple voice prompts
         self.device = self._get_device()
         self._load_model()
 
@@ -83,14 +83,15 @@ class VibeVoiceService:
             # Reduced to 3 steps for faster synthesis (trade-off: slightly lower quality but much faster)
             self.model.set_ddpm_inference_steps(num_steps=3)
 
-            # Load cached voice prompt
-            print(f"Loading voice cache from {self.voice_cache_path}...")
+            # Load default cached voice prompt
+            print(f"Loading default voice cache from {self.default_voice_cache_path}...")
             target_device = self.device if self.device != "cpu" else "cpu"
-            self.cached_voice_prompt = torch.load(
-                self.voice_cache_path,
+            default_voice = torch.load(
+                self.default_voice_cache_path,
                 map_location=target_device,
                 weights_only=False
             )
+            self.cached_voice_prompts[self.default_voice_cache_path] = default_voice
 
             print(f"✅ Model and voice cache loaded successfully on {self.device}")
 
@@ -108,13 +109,42 @@ class VibeVoiceService:
         """Check if the service is ready to generate speech"""
         return self.model is not None and self.processor is not None
 
-    async def synthesize(self, text: str, speaker_name: str = "Carter") -> bytes:
+    def _load_voice_cache(self, voice_cache_path: str):
+        """
+        Load a voice cache file if not already loaded
+
+        Args:
+            voice_cache_path: Path to the voice cache file
+
+        Returns:
+            The loaded voice prompt tensor
+        """
+        if voice_cache_path not in self.cached_voice_prompts:
+            try:
+                print(f"Loading voice cache from {voice_cache_path}...")
+                target_device = self.device if self.device != "cpu" else "cpu"
+                voice_prompt = torch.load(
+                    voice_cache_path,
+                    map_location=target_device,
+                    weights_only=False
+                )
+                self.cached_voice_prompts[voice_cache_path] = voice_prompt
+                print(f"✅ Voice cache loaded: {voice_cache_path}")
+            except Exception as e:
+                print(f"⚠️ Failed to load voice cache {voice_cache_path}: {e}")
+                print(f"   Falling back to default voice")
+                return self.cached_voice_prompts[self.default_voice_cache_path]
+
+        return self.cached_voice_prompts[voice_cache_path]
+
+    async def synthesize(self, text: str, speaker_name: str = "Carter", voice_cache_path: str = None) -> bytes:
         """
         Synthesize speech from text using cached voice prompt
 
         Args:
             text: Input text to convert to speech
-            speaker_name: Speaker voice to use (currently uses cached voice)
+            speaker_name: Speaker voice to use
+            voice_cache_path: Path to voice cache file (uses default if None)
 
         Returns:
             Audio data as bytes (WAV format)
@@ -122,12 +152,17 @@ class VibeVoiceService:
         if not self.is_ready():
             raise RuntimeError("Model not loaded")
 
+        # Load the appropriate voice cache
+        if voice_cache_path is None:
+            voice_cache_path = self.default_voice_cache_path
+        cached_voice_prompt = self._load_voice_cache(voice_cache_path)
+
         try:
             with torch.no_grad():
                 # Process input text with cached voice prompt
                 inputs = self.processor.process_input_with_cached_prompt(
                     text=text.strip(),
-                    cached_prompt=self.cached_voice_prompt,
+                    cached_prompt=cached_voice_prompt,
                     padding=True,
                     return_tensors="pt",
                     return_attention_mask=True,
@@ -146,7 +181,7 @@ class VibeVoiceService:
                     tokenizer=self.processor.tokenizer,
                     generation_config={'do_sample': False},
                     verbose=False,
-                    all_prefilled_outputs=copy.deepcopy(self.cached_voice_prompt)
+                    all_prefilled_outputs=copy.deepcopy(cached_voice_prompt)
                 )
 
                 # Extract audio from outputs
@@ -173,7 +208,7 @@ class VibeVoiceService:
             raise
 
     async def stream_synthesize(
-        self, text: str, speaker_name: str = "Carter"
+        self, text: str, speaker_name: str = "Carter", voice_cache_path: str = None
     ) -> AsyncGenerator[bytes, None]:
         """
         Stream speech generation in real-time
@@ -181,10 +216,15 @@ class VibeVoiceService:
         Args:
             text: Input text to convert to speech
             speaker_name: Speaker voice to use
+            voice_cache_path: Path to voice cache file (uses default if None)
 
         Yields:
             Audio chunks as bytes
         """
+        # Load the appropriate voice cache
+        if voice_cache_path is None:
+            voice_cache_path = self.default_voice_cache_path
+        cached_voice_prompt = self._load_voice_cache(voice_cache_path)
         if not self.is_ready():
             raise RuntimeError("Model not loaded")
 
