@@ -4,7 +4,10 @@ import { useFrame } from '@react-three/fiber'
 
 function Avatar({ animationState = 'idle', jawOpen = 0, onLoad }) {
   const group = useRef()
+  const sceneRef = useRef() // Direct reference to the avatar scene
   const jawRef = useRef(null)
+  const headRef = useRef(null)
+  const spineRef = useRef(null)
 
   // Try to load avatar, fall back to placeholder if not found
   let gltf = null
@@ -15,8 +18,11 @@ function Avatar({ animationState = 'idle', jawOpen = 0, onLoad }) {
     gltf = loaded
     animations = loaded.animations
 
-    // Notify parent that avatar loaded successfully
+    // Store reference to the scene
     useEffect(() => {
+      if (gltf?.scene) {
+        sceneRef.current = gltf.scene
+      }
       if (onLoad) onLoad()
     }, [onLoad])
   } catch (error) {
@@ -53,30 +59,127 @@ function Avatar({ animationState = 'idle', jawOpen = 0, onLoad }) {
     }
   }, [animationState, actions, names])
 
-  // Animate jaw based on audio volume (if jaw bone exists)
-  useFrame(() => {
-    if (jawRef.current) {
-      // Smoothly interpolate jaw rotation
-      const targetRotation = -jawOpen * 0.3 // Max 0.3 radians open
-      jawRef.current.rotation.x += (targetRotation - jawRef.current.rotation.x) * 0.2
+  // Idle breathing animation and jaw movement
+  useFrame((state) => {
+    const time = state.clock.elapsedTime
+
+    // Debug: Log state every 2 seconds
+    if (Math.floor(time) % 2 === 0 && time % 1 < 0.1) {
+      console.log('🎭 State:', animationState, 'Jaw:', jawOpen.toFixed(2), 'Scene exists:', !!sceneRef.current)
+    }
+
+    // Animate jaw based on audio volume
+    if (jawRef.current && jawOpen > 0) {
+      const targetRotation = jawOpen * 0.5
+      jawRef.current.rotation.x += (targetRotation - jawRef.current.rotation.x) * 0.3
+      console.log('💬 Jaw moving:', jawOpen.toFixed(2))
+    }
+
+    // Animate the actual scene (not just the wrapper group)
+    if (sceneRef.current) {
+      if (animationState === 'idle') {
+        // Breathing animation - much more visible
+        const breathe = Math.sin(time * 0.8) * 0.05
+        sceneRef.current.position.y = breathe
+
+        // Subtle sway
+        sceneRef.current.rotation.y = Math.sin(time * 0.3) * 0.05
+        sceneRef.current.rotation.z = Math.cos(time * 0.5) * 0.02
+      } else if (animationState === 'speaking') {
+        // More visible movement when speaking
+        const speak = Math.sin(time * 2) * 0.02
+        sceneRef.current.position.y = speak
+        sceneRef.current.rotation.y = Math.sin(time * 3) * 0.03
+      }
+    }
+
+    // Try bone-level animations as well (if bones are found)
+    if (animationState === 'idle' && spineRef.current) {
+      const breathe = Math.sin(time * 0.8) * 0.02
+      spineRef.current.position.y = breathe
+    }
+
+    if (animationState === 'idle' && headRef.current) {
+      headRef.current.rotation.y = Math.sin(time * 0.3) * 0.1
+      headRef.current.rotation.z = Math.cos(time * 0.5) * 0.05
     }
   })
 
-  // Find and store jaw bone reference
+  // Find and store bone references
   useEffect(() => {
     if (gltf?.scene) {
-      // Common jaw bone names in humanoid rigs
-      const jawBone = gltf.scene.getObjectByName('Head') ||
-                      gltf.scene.getObjectByName('head') ||
-                      gltf.scene.getObjectByName('Jaw') ||
-                      gltf.scene.getObjectByName('jaw')
+      console.log('🔍 Searching for avatar bones...')
+
+      // Helper to recursively search for bones
+      const findBone = (object, searchNames) => {
+        for (const name of searchNames) {
+          const bone = object.getObjectByName(name)
+          if (bone) return bone
+        }
+        return null
+      }
+
+      // Search for jaw bone (ReadyPlayer.me uses specific naming)
+      const jawBone = findBone(gltf.scene, [
+        'Jaw',
+        'jaw',
+        'CC_Base_JawRoot',
+        'jawRoot',
+        'JawRoot',
+        'Head_end'
+      ])
 
       if (jawBone) {
         jawRef.current = jawBone
-        console.log('Jaw bone found:', jawBone.name)
+        console.log('✅ Jaw bone found:', jawBone.name)
       } else {
-        console.log('No jaw bone found in model')
+        console.log('⚠️ No jaw bone found - trying head instead')
+        // Use head as fallback
+        const headBone = findBone(gltf.scene, [
+          'Head',
+          'head',
+          'CC_Base_Head',
+          'mixamorigHead'
+        ])
+        if (headBone) {
+          jawRef.current = headBone
+          console.log('✅ Using head bone for jaw movement:', headBone.name)
+        }
       }
+
+      // Find head bone for idle animations
+      const headBone = findBone(gltf.scene, [
+        'Head',
+        'head',
+        'CC_Base_Head',
+        'mixamorigHead'
+      ])
+
+      if (headBone) {
+        headRef.current = headBone
+        console.log('✅ Head bone found:', headBone.name)
+      }
+
+      // Find spine for breathing animation
+      const spineBone = findBone(gltf.scene, [
+        'Spine',
+        'spine',
+        'Spine1',
+        'CC_Base_Spine01',
+        'mixamorigSpine'
+      ])
+
+      if (spineBone) {
+        spineRef.current = spineBone
+        console.log('✅ Spine bone found:', spineBone.name)
+      }
+
+      // Log all bone names for debugging
+      gltf.scene.traverse((child) => {
+        if (child.isBone || child.type === 'Bone') {
+          console.log('Bone found:', child.name)
+        }
+      })
     }
   }, [gltf])
 

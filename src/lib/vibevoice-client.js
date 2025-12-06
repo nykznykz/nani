@@ -211,7 +211,14 @@ class VibeVoiceClient {
       // Normalize to 0-1 range
       const volume = average / 255;
 
-      this.volumeCallback(volume);
+      // Add some amplification for better visibility
+      const amplifiedVolume = Math.min(volume * 2, 1);
+
+      if (amplifiedVolume > 0.01) {
+        console.log('🔊 Volume detected:', amplifiedVolume.toFixed(3));
+      }
+
+      this.volumeCallback(amplifiedVolume);
 
       this.animationFrameId = requestAnimationFrame(analyze);
     };
