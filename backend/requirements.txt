@@ -1,0 +1,24 @@
+# Web Framework
+fastapi==0.115.0
+uvicorn[standard]==0.32.0
+python-multipart==0.0.12
+
+# CORS
+fastapi-cors==0.0.6
+
+# PyTorch for Mac M4 (MPS support)
+torch>=2.6.0
+torchaudio>=2.6.0
+
+# VibeVoice - installed from GitHub
+# Will be installed via: pip install git+https://github.com/microsoft/VibeVoice.git
+
+# Optional: Flash Attention (for better performance)
+# flash-attn  # May require additional build tools
+
+# OpenAI Client
+openai>=1.0.0
+
+# Utilities
+pydantic==2.10.0
+python-dotenv==1.0.1
