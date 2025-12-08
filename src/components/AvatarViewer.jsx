@@ -16,10 +16,10 @@ function AvatarViewer({ animationState = 'idle', jawOpen = 0, personalityId = 'c
   return (
     <div className="avatar-viewer">
       <Canvas shadows>
-        <PerspectiveCamera makeDefault position={[0, 1.6, 3]} fov={50} />
+        <PerspectiveCamera makeDefault position={[0, 1.5, 2.5]} fov={45} />
 
         {/* Lighting */}
-        <ambientLight intensity={0.5} />
+        <ambientLight intensity={0.6} />
         <directionalLight
           position={[5, 5, 5]}
           intensity={1}
@@ -28,6 +28,7 @@ function AvatarViewer({ animationState = 'idle', jawOpen = 0, personalityId = 'c
           shadow-mapSize-height={1024}
         />
         <pointLight position={[-5, 5, 5]} intensity={0.5} />
+        <pointLight position={[0, 1.5, 2]} intensity={0.3} />
 
         {/* Ground */}
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]} receiveShadow>
@@ -49,11 +50,11 @@ function AvatarViewer({ animationState = 'idle', jawOpen = 0, personalityId = 'c
         {/* Camera Controls */}
         <OrbitControls
           enablePan={false}
-          minDistance={2}
-          maxDistance={5}
-          minPolarAngle={Math.PI / 4}
-          maxPolarAngle={Math.PI / 2}
-          target={[0, 1.2, 0]}
+          minDistance={1.5}
+          maxDistance={4}
+          minPolarAngle={Math.PI / 3}
+          maxPolarAngle={Math.PI / 2.2}
+          target={[0, 1.5, 0]}
         />
       </Canvas>
 

@@ -250,7 +250,7 @@ function Avatar({ animationState = 'idle', jawOpen = 0, personalityId = 'carter'
   }
 
   return (
-    <group ref={group}>
+    <group ref={group} rotation={[0, Math.PI, 0]}>
       <primitive object={gltf.scene} castShadow receiveShadow />
     </group>
   )
