@@ -3,19 +3,19 @@
  * These are fetched from the backend but stored here as defaults
  */
 
-export const DEFAULT_PERSONALITY = 'carter'
+export const DEFAULT_PERSONALITY = 'mentor'
 
 // This will be populated from the backend API
 export let personalities = [
   {
-    id: 'carter',
+    id: 'mentor',
     name: 'Carter',
-    avatar_path: '/models/avatar.glb'
+    avatar_path: '/avatars/carter.glb'
   },
   {
-    id: 'emma',
+    id: 'buddy',
     name: 'Emma',
-    avatar_path: '/models/avatar-emma.glb'
+    avatar_path: '/avatars/emma.glb'
   }
 ]
 

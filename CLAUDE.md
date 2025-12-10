@@ -57,13 +57,13 @@ python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 
 ### Frontend Architecture (`src/`)
 
-**Key Pattern: Streaming Pipeline with Audio Pre-buffering**
+**Key Pattern: Wait-Then-Reveal with Single Synthesis**
 
-The application implements a sophisticated streaming architecture where:
-1. AI responses stream from Azure OpenAI
-2. Text is parsed into sentences in real-time
-3. Sentences are synthesized to audio buffers in parallel (pre-fetching)
-4. Audio plays sequentially while text is revealed synchronously with speech
+The application implements a streamlined synthesis architecture where:
+1. AI responses stream from Azure OpenAI (buffered completely)
+2. Complete message sent to TTS as single synthesis call
+3. Sentences revealed progressively during audio playback (proportionally timed)
+4. Text display synchronized with calculated sentence timing
 5. Avatar animations sync with audio volume analysis
 
 **Core Components:**
@@ -71,9 +71,10 @@ The application implements a sophisticated streaming architecture where:
 - `App.jsx` - Root component managing personality state and layout
 - `hooks/useConversation.js` - **Central state manager** for the entire conversation flow
   - Coordinates streaming, synthesis, playback, and UI updates
-  - Implements sentence-based chunking with audio queue management
+  - Waits for complete LLM response before single TTS synthesis
+  - Calculates proportional sentence timing based on audio duration
   - Manages animation states: idle → thinking → speaking → idle
-  - Handles parallel synthesis while maintaining sequential playback
+  - Progressive text reveal synchronized with audio playback
 
 - `components/ChatInterface.jsx` - Chat UI with personality selector
 - `components/AvatarViewer.jsx` - Three.js scene with avatar and animations
@@ -118,17 +119,17 @@ The application implements a sophisticated streaming architecture where:
 
 - `app/main.py` - FastAPI app with CORS, routes, and service initialization
 - `app/services/vibevoice_service.py` - VibeVoice model wrapper
-- `app/config.py` - Personality system configuration
+- `app/config/personalities.py` - Personality system configuration
 - `voice_samples/` - Voice reference samples for TTS fine-tuning
 
 ### Personality System
 
 Each personality has:
-- `id` - Unique identifier (e.g., "carter", "emma")
-- `name` - Display name
+- `id` - Unique identifier (e.g., "mentor", "buddy")
+- `name` - Display name (e.g., "Carter", "Emma")
 - `system_prompt` - AI behavior instructions
-- `avatar_path` - 3D model path (e.g., `/models/avatar-carter.glb`)
-- `voice_sample` - Reference audio file for VibeVoice
+- `avatar_path` - 3D model path (e.g., `/avatars/carter.glb`, `/avatars/emma.glb`)
+- `voice_cache_path` - VibeVoice cached model path
 
 **Location:** Backend manages personality configs; frontend fetches and displays them.
 
@@ -159,23 +160,26 @@ CORS_ORIGINS=http://localhost:5173,http://localhost:3000
 
 ### Conversation Flow in `useConversation.js`
 
-The hook orchestrates a complex pipeline:
+The hook orchestrates a streamlined pipeline:
 1. User sends message → added to `conversationHistory.current`
 2. Avatar enters "thinking" state
-3. OpenAI streams response chunks
-4. Text accumulates in `sentenceBuffer` until complete sentence detected
-5. Complete sentences added to `sentenceQueue` and `sentenceTextQueue`
-6. Background synthesis loop (`synthesizeNext()`) converts sentences to AudioBuffers
-7. AudioBuffers queued in `audioQueue`
-8. Playback loop (`playAudioQueue()`) plays sequentially
-9. **Key behavior:** Text only appears in UI when its audio starts playing
-10. Volume analysis drives jaw animation via `setJawOpen()`
+3. OpenAI streams response chunks (buffered into `fullResponse`)
+4. After streaming completes, parse sentences with `extractSentences()`
+5. Single TTS synthesis call with complete message
+6. Calculate sentence timings with `calculateSentenceTimings()` (proportional to character length)
+7. Progressive text reveal via `playWithProgressiveReveal()` synchronized with audio
+8. **Key behavior:** Sentences appear at calculated times during audio playback
+9. Volume analysis drives jaw animation via `setJawOpen()`
 
 **Critical State Variables:**
-- `isStreamingDone` - Marks end of OpenAI streaming
-- `isSynthesizing` - Prevents parallel synthesis calls
-- `isPlayingAudio` - Prevents parallel playback loops
-- `displayedResponse` - Text currently visible to user (≤ fullResponse)
+- `fullResponse` - Complete AI response (hidden until audio plays)
+- `displayedResponse` - Text currently visible to user (revealed progressively)
+- `revealIntervalRef` - Timer reference for sentence reveal cleanup
+
+**Key Functions:**
+- `extractSentences()` - Parse text into sentence array
+- `calculateSentenceTimings()` - Calculate proportional timing based on audio duration and sentence length
+- `playWithProgressiveReveal()` - Play audio with timed sentence reveals
 
 ### Animation States
 - `idle` - Default resting state
@@ -188,28 +192,57 @@ Web Audio API requires user interaction before initialization. The VibeVoiceClie
 
 ## Asset Locations
 
-- 3D Avatar Models: `public/models/*.glb`
+- 3D Avatar Models: `frontend/public/avatars/*.glb` (carter.glb, emma.glb)
 - Voice Samples: `backend/voice_samples/`
-- Voice Reference Files: `backend/voices/`
+- Voice Cache Files: `backend/voices/` (VibeVoice cached models)
 
 ## Development Workflow
 
-1. **Start Backend First:**
-   ```bash
-   cd backend
-   source venv/bin/activate
-   ./start_backend.sh
-   ```
+### Quick Start (All Services)
 
-2. **Start Frontend:**
-   ```bash
-   npm run dev
-   ```
+```bash
+# Start all services (Frontend + TTS Backend + Chat Backend)
+./start-all.sh
 
-3. **Access:**
-   - Frontend: http://localhost:5173
-   - Backend API: http://localhost:8000
-   - API Docs: http://localhost:8000/docs
+# Stop all services
+./stop-all.sh
+```
+
+### Manual Start (Individual Services)
+
+**Option 1: Start All Together**
+```bash
+# Terminal 1: TTS Backend (port 8000)
+cd backend
+./start_backend.sh
+
+# Terminal 2: Chat Backend (port 8001)
+./start-chat.sh
+
+# Terminal 3: Frontend (port 5173)
+./start-frontend.sh
+```
+
+**Option 2: Use Individual Scripts**
+```bash
+# TTS Backend
+cd backend && ./start_backend.sh
+
+# Chat Backend
+./start-chat.sh
+
+# Frontend
+./start-frontend.sh
+```
+
+### Access Points
+
+- **Frontend**: http://localhost:5173
+- **TTS Backend**: http://localhost:8000 (VibeVoice)
+  - API Docs: http://localhost:8000/docs
+  - Health: http://localhost:8000/health
+- **Chat Backend**: http://localhost:8001 (Azure OpenAI)
+  - Status: http://localhost:8001/
 
 ## Known Constraints
 
@@ -218,13 +251,13 @@ Web Audio API requires user interaction before initialization. The VibeVoiceClie
 - Backend requires 48GB RAM (recommended) for VibeVoice model
 - MPS acceleration requires Apple Silicon (M-series)
 - Web Audio API requires user gesture for initialization
-- Avatar GLB files must be in `public/models/` to be served by Vite
+- Avatar GLB files must be in `frontend/public/avatars/` to be served by Vite
 
 ## Adding New Personalities
 
 1. Add voice sample to `backend/voice_samples/[personality_id]/`
-2. Add 3D avatar to `public/models/avatar-[personality_id].glb`
-3. Update `backend/app/config.py` with new personality config
+2. Add 3D avatar to `frontend/public/avatars/[name].glb` (e.g., `carter.glb`)
+3. Update `backend/app/config/personalities.py` with new personality config
 4. Restart backend server
 5. Frontend will auto-fetch new personality list
 
@@ -232,5 +265,5 @@ Web Audio API requires user interaction before initialization. The VibeVoiceClie
 
 - Check backend health: `curl http://localhost:8000/health`
 - Backend logs show device (MPS/CUDA/CPU) on startup
-- Frontend console logs show synthesis/playback queue states
-- Use `console.log` prefixes: 🔄 (pre-fetching), ✅ (buffered), 🎤 (playing)
+- Frontend console logs show synthesis timing and sentence reveals
+- Use `console.log` prefixes: 🔄 (synthesizing), ✅ (audio ready), 🎤 (playing)

@@ -57,3 +57,6 @@ models/
 test-*.html
 *.test.js
 *.spec.js
+
+# Process ID files
+.pids/

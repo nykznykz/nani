@@ -15,6 +15,7 @@ export function useConversation(personalityId = 'carter') {
   const conversationHistory = useRef([])
   const ttsClient = useRef(getVibeVoiceClient())
   const currentPersonalityId = useRef(personalityId)
+  const revealIntervalRef = useRef(null)
 
   // Update personality ID when it changes
   useEffect(() => {
@@ -42,13 +43,6 @@ export function useConversation(personalityId = 'carter') {
       // Stream AI response
       let fullResponse = ''
       let displayedResponse = '' // What's shown to user
-      let sentenceBuffer = ''
-      const sentenceQueue = [] // Queue of text sentences
-      const audioQueue = [] // Queue of synthesized audio buffers
-      const sentenceTextQueue = [] // Queue of sentence text for display
-      let isStreamingDone = false
-      let isPlayingAudio = false
-      let isSynthesizing = false
 
       setIsStreaming(true)
 
@@ -58,164 +52,177 @@ export function useConversation(personalityId = 'carter') {
 
       // Function to extract complete sentences
       const extractSentences = (text) => {
-        const sentences = []
-        // Match sentences ending with . ! ? followed by space or end of string
+        if (!text || !text.trim()) return []
+
         const sentenceRegex = /[^.!?]+[.!?]+/g
         const matches = text.match(sentenceRegex)
 
-        if (matches) {
-          sentences.push(...matches.map(s => s.trim()))
-          // Update buffer to remaining text
-          const lastMatch = matches[matches.length - 1]
-          const lastIndex = text.lastIndexOf(lastMatch) + lastMatch.length
-          return { sentences, remainder: text.slice(lastIndex).trim() }
+        if (matches && matches.length > 0) {
+          return matches.map(s => s.trim()).filter(s => s.length > 0)
         }
 
-        return { sentences: [], remainder: text }
+        // No terminators - treat entire text as one sentence
+        return [text.trim()]
       }
 
-      // Function to synthesize next sentence in background
-      const synthesizeNext = async () => {
-        if (isSynthesizing || sentenceQueue.length === 0) return
+      // Calculate sentence timings based on proportional character length
+      const calculateSentenceTimings = (sentences, totalDuration) => {
+        // Count total characters (excluding spaces for better accuracy)
+        const totalChars = sentences.reduce((sum, s) =>
+          sum + s.replace(/\s+/g, '').length, 0)
 
-        isSynthesizing = true
-        const sentence = sentenceQueue.shift()
-        const sentenceText = sentenceTextQueue.shift() // Get corresponding display text
+        const timings = []
+        let currentTime = 0
 
-        if (sentence.trim()) {
-          try {
-            console.log('🔄 Pre-fetching audio for:', sentence.substring(0, 50) + '...')
+        for (const sentence of sentences) {
+          const charCount = sentence.replace(/\s+/g, '').length
+          const proportion = charCount / totalChars
+          const duration = totalDuration * proportion
 
-            // Synthesize and get audio buffer (not playing yet)
-            const audioBuffer = await ttsClient.current.synthesizeToBuffer(sentence, {
-              personality_id: currentPersonalityId.current
-            })
+          timings.push({
+            text: sentence,
+            startTime: currentTime,
+            endTime: currentTime + duration
+          })
 
-            audioQueue.push({ buffer: audioBuffer, text: sentenceText })
-            console.log('✅ Audio buffered. Queue size:', audioQueue.length)
+          currentTime += duration
+        }
 
-            // Start playing if not already
-            if (!isPlayingAudio) {
-              playAudioQueue()
+        return timings
+      }
+
+      // Play audio with progressive sentence reveal
+      const playWithProgressiveReveal = async (audioBuffer, sentenceTimings) => {
+        return new Promise((resolve, reject) => {
+          const startTime = performance.now()
+          let currentSentenceIndex = 0
+
+          ttsClient.current.playAudioBuffer(audioBuffer, {
+            onStart: () => {
+              setAnimationState('speaking')
+              setIsSpeaking(true)
+
+              // Start sentence reveal loop
+              revealIntervalRef.current = setInterval(() => {
+                const elapsed = (performance.now() - startTime) / 1000
+
+                // Reveal sentences whose time has come
+                while (currentSentenceIndex < sentenceTimings.length) {
+                  const timing = sentenceTimings[currentSentenceIndex]
+
+                  if (elapsed >= timing.startTime) {
+                    displayedResponse += (displayedResponse ? ' ' : '') + timing.text
+
+                    setMessages(prev => {
+                      const newMessages = [...prev]
+                      newMessages[newMessages.length - 1] = {
+                        role: 'assistant',
+                        content: displayedResponse
+                      }
+                      return newMessages
+                    })
+
+                    currentSentenceIndex++
+                  } else {
+                    break
+                  }
+                }
+
+                if (currentSentenceIndex >= sentenceTimings.length) {
+                  clearInterval(revealIntervalRef.current)
+                  revealIntervalRef.current = null
+                }
+              }, 50) // Check every 50ms
+            },
+
+            onVolumeChange: (volume) => {
+              setJawOpen(volume) // Keep jaw animation
+            },
+
+            onEnd: () => {
+              if (revealIntervalRef.current) {
+                clearInterval(revealIntervalRef.current)
+                revealIntervalRef.current = null
+              }
+
+              // Ensure all text is visible
+              if (displayedResponse !== fullResponse) {
+                displayedResponse = fullResponse
+                setMessages(prev => {
+                  const newMessages = [...prev]
+                  newMessages[newMessages.length - 1] = {
+                    role: 'assistant',
+                    content: fullResponse
+                  }
+                  return newMessages
+                })
+              }
+
+              setIsSpeaking(false)
+              setJawOpen(0)
+              setAnimationState('idle')
+              resolve()
+            },
+
+            onError: (err) => {
+              if (revealIntervalRef.current) {
+                clearInterval(revealIntervalRef.current)
+                revealIntervalRef.current = null
+              }
+              reject(err)
             }
-          } catch (err) {
-            console.error('Synthesis error:', err)
-          }
-        }
-
-        isSynthesizing = false
-
-        // Continue synthesizing next sentences
-        if (sentenceQueue.length > 0) {
-          synthesizeNext()
-        } else if (isStreamingDone && audioQueue.length === 0) {
-          // All done
-          setIsSpeaking(false)
-          setJawOpen(0)
-          setAnimationState('idle')
-        }
+          })
+        })
       }
 
-      // Function to play audio from queue
-      const playAudioQueue = async () => {
-        if (isPlayingAudio) return
-        isPlayingAudio = true
-
-        while (audioQueue.length > 0 || !isStreamingDone || isSynthesizing) {
-          // Wait for audio if queue is empty but more is coming
-          if (audioQueue.length === 0) {
-            await new Promise(resolve => setTimeout(resolve, 100))
-            continue
-          }
-
-          const { buffer: audioBuffer, text: sentenceText } = audioQueue.shift()
-
-          try {
-            console.log('🎤 Playing audio. Remaining in queue:', audioQueue.length)
-
-            // Reveal the sentence text when audio starts
-            displayedResponse += (displayedResponse ? ' ' : '') + sentenceText
-
-            // Update UI with new sentence
-            setMessages(prev => {
-              const newMessages = [...prev]
-              newMessages[newMessages.length - 1] = {
-                role: 'assistant',
-                content: displayedResponse
-              }
-              return newMessages
-            })
-
-            await ttsClient.current.playAudioBuffer(audioBuffer, {
-              onStart: () => {
-                setAnimationState('speaking')
-                setIsSpeaking(true)
-              },
-              onVolumeChange: (volume) => {
-                setJawOpen(volume)
-              }
-            })
-          } catch (err) {
-            console.error('Playback error:', err)
-          }
-        }
-
-        isPlayingAudio = false
-        setIsSpeaking(false)
-        setJawOpen(0)
-        setAnimationState('idle')
-        console.log('✅ Playback complete')
-      }
-
-      // Stream and process text (build full response in background)
+      // Stream and collect full LLM response
       for await (const chunk of streamOpenAI(userText, conversationHistory.current, currentPersonalityId.current)) {
         fullResponse += chunk
-        sentenceBuffer += chunk
-
-        // Don't update UI here - sentences will appear when audio plays
-
-        // Check for complete sentences
-        const { sentences, remainder } = extractSentences(sentenceBuffer)
-        if (sentences.length > 0) {
-          sentenceQueue.push(...sentences)
-          sentenceTextQueue.push(...sentences) // Store text for display
-          sentenceBuffer = remainder
-
-          // Start synthesizing if not already
-          if (!isSynthesizing) {
-            synthesizeNext()
-          }
-        }
+        // Don't update UI here - text will appear when audio plays
       }
 
       setIsStreaming(false)
-      isStreamingDone = true
 
-      // Process any remaining text in buffer as final sentence
-      if (sentenceBuffer.trim()) {
-        sentenceQueue.push(sentenceBuffer.trim())
-        sentenceTextQueue.push(sentenceBuffer.trim())
-        if (!isSynthesizing) {
-          synthesizeNext()
-        }
+      // Parse sentences
+      const sentences = extractSentences(fullResponse)
+
+      // Check for very long messages
+      if (fullResponse.length > 2000) {
+        console.warn('Message length exceeds 2000 characters. Synthesis may take longer.')
       }
 
-      // Wait for all synthesis and playback to complete
-      while (sentenceQueue.length > 0 || isSynthesizing || audioQueue.length > 0 || isPlayingAudio) {
-        await new Promise(resolve => setTimeout(resolve, 100))
-      }
+      try {
+        console.log('🔄 Synthesizing full response:', fullResponse.substring(0, 100) + '...')
 
-      // Ensure all text is displayed (in case of any errors)
-      if (displayedResponse !== fullResponse) {
+        // Single TTS synthesis call
+        const audioBuffer = await ttsClient.current.synthesizeToBuffer(
+          fullResponse,
+          { personality_id: currentPersonalityId.current }
+        )
+
+        // Calculate sentence timings based on audio duration
+        const duration = audioBuffer.duration
+        const sentenceTimings = calculateSentenceTimings(sentences, duration)
+
+        console.log('✅ Audio synthesized. Duration:', duration.toFixed(2) + 's, sentences:', sentences.length)
+
+        // Play audio with progressive sentence reveal
+        await playWithProgressiveReveal(audioBuffer, sentenceTimings)
+
+      } catch (synthError) {
+        console.error('Synthesis error:', synthError)
+
+        // Fallback: show all text immediately without audio
         displayedResponse = fullResponse
         setMessages(prev => {
           const newMessages = [...prev]
           newMessages[newMessages.length - 1] = {
             role: 'assistant',
-            content: displayedResponse
+            content: fullResponse
           }
           return newMessages
         })
+        setAnimationState('idle')
       }
 
       // Add complete response to conversation history
@@ -245,6 +252,12 @@ export function useConversation(personalityId = 'carter') {
     // Stop any ongoing speech
     ttsClient.current.stop()
 
+    // Clear reveal interval if active
+    if (revealIntervalRef.current) {
+      clearInterval(revealIntervalRef.current)
+      revealIntervalRef.current = null
+    }
+
     setMessages([])
     conversationHistory.current = []
     setError(null)
@@ -255,6 +268,13 @@ export function useConversation(personalityId = 'carter') {
 
   const stopSpeaking = useCallback(() => {
     ttsClient.current.stop()
+
+    // Clear reveal interval if active
+    if (revealIntervalRef.current) {
+      clearInterval(revealIntervalRef.current)
+      revealIntervalRef.current = null
+    }
+
     setIsSpeaking(false)
     setJawOpen(0)
     setAnimationState('idle')
